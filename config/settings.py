@@ -90,23 +90,7 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 from django.core.exceptions import ImproperlyConfigured
 
-DATABASE_URL = env('DATABASE_URL', default='')
-if DATABASE_URL:
-    #  Produção ou dev com Docker/PostgreSQL.
-    DATABASES = {
-        'default': env.db('DATABASE_URL'),
-        
-    }
-    DATABASES['default']['CONN_MAX_AGE'] = 600
-    DATABASES['default']['CONN_HEALTH_CHECKS'] = True
-    if not DEBUG and 'postgresql' in DATABASES['default']['ENGINE']:
-        DATABASES['default'].setdefault('OPTIONS', {})
-        DATABASES['default']['OPTIONS']['sslmode'] = 'require'
-else:
-    if  not DEBUG:
-        raise ImproperlyConfigured(
-            'DATABASE_URL (PostgreSQL) é obrigtória quando DEBUG=False.'
-        )
+if DEBUG:
     # Dabase local.
     DATABASES = {
         'default': {
@@ -114,6 +98,22 @@ else:
             'NAME': BASE_DIR / 'db.sqlite3',
         }
     }
+else:
+    # Produção ou dev com Docker/PostgreSQL.
+    DATABASE_URL = env('DATABASE_URL', default=None)
+    if not DATABASE_URL:
+        raise ImproperlyConfigured(
+            'DATABASE_URL (PostgreSQL) é obrigatória quando DEBUG=False.'
+        )
+    DATABASES = {
+        'default': env.db('DATABASE_URL'),
+    }
+    DATABASES['default']['CONN_MAX_AGE'] = 600
+    DATABASES['default']['CONN_HEALTH_CHECKS'] = True
+    if 'postgresql' in DATABASES['default']['ENGINE']:
+        DATABASES['default'].setdefault('OPTIONS', {})
+        DATABASES['default']['OPTIONS']['sslmode'] = 'require'
+
 
 
 # Password validation
