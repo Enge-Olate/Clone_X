@@ -1,6 +1,12 @@
-# X Clone — Rede Social Monolítica & RESTful (Django + DRF + PostgreSQL + Bootstrap 5)
+# Clone_X — Rede Social Monolítica & RESTful (Django + DRF + PostgreSQL + Bootstrap 5)
 
-Bem-vindo à documentação técnica e guia de arquitetura do **X Clone**. Este projeto implementa uma réplica de alta fidelidade (~90% da interface desktop atual do X) utilizando **Python**, **Django 5**, **Django REST Framework (DRF)**, **PostgreSQL**, **Templates Django Monolíticos** com **Bootstrap 5.3** e gerência de dependências via **Poetry**.
+[![Live Demo](https://img.shields.io/badge/Live_Demo-x.smartpai.com.br-1d9bf0?style=for-the-badge)](https://x.smartpai.com.br)
+![Python](https://img.shields.io/badge/Python-3.13-3776AB?style=for-the-badge&logo=python&logoColor=white)
+![Django](https://img.shields.io/badge/Django-6-092E20?style=for-the-badge&logo=django&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-316192?style=for-the-badge&logo=postgresql&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=for-the-badge&logo=docker&logoColor=white)
+
+> **Aplicação em produção:** acesse em [https://x.smartpai.com.br](https://x.smartpai.com.br)
 
 ---
 
@@ -26,7 +32,6 @@ O projeto foi desenhado aplicando rigorosamente **Programação Orientada a Obje
 |                     apps.core.models.TimeStampedModel                   |
 |                              <<abstract>>                               |
 +-------------------------------------------------------------------------+
-| + id: UUIDField (PK, default=uuid4)                                     |
 | + created_at: DateTimeField (auto_now_add=True, indexed)                |
 | + updated_at: DateTimeField (auto_now=True)                             |
 +-------------------------------------------------------------------------+
@@ -65,10 +70,10 @@ O projeto foi desenhado aplicando rigorosamente **Programação Orientada a Obje
 ## 3. Estrutura de Diretórios do Projeto
 
 ```text
-x_clone/
+Clone_X/
 ├── pyproject.toml                  # Orquestração de dependências e scripts pelo Poetry
 ├── .env.example                    # Variáveis de ambiente (PostgreSQL, Secret Key, Debug)
-├── Dockerfile                      # Containerização de produção com Python 3.11 + Gunicorn
+├── Dockerfile                      # Containerização de produção com Python 3.13-slim + Gunicorn
 ├── docker-compose.yml              # Orquestração local/produção: Web (Django) + DB (PostgreSQL 16)
 ├── manage.py                       # Entrypoint CLI do Django
 ├── README.md                       # Documentação completa de arquitetura, API, testes e deploy
@@ -154,26 +159,49 @@ cp .env.example .env
 poetry install
 
 # 4. Suba o banco PostgreSQL (via Docker ou instância local) e aplique as migrações
-poetry run python manage.py makemigrations
 poetry run python manage.py migrate
 
-# 5. Execute a suíte completa de testes (Backend + Frontend com cobertura)
+# 5. Crie um superusuário (opcional) e execute a suíte completa de testes.
+poetry run python manage.py createsuperuser
 poetry run pytest
 
 # 6. Inicie o servidor de desenvolvimento
 poetry run python manage.py runserver
 ```
 
+
 ---
 
-## 6. Estratégias e Propostas de Deploy em Produção
+## 6. Arquitetura de Deploy em Produção('x.smartpai.com.br')
 
-1. **Containerização Padronizada (Docker + Gunicorn + Nginx/WhiteNoise)**:
-   - O projeto já inclui `Dockerfile` e `docker-compose.yml` prontos para produção utilizando `python:3.11-slim`, `poetry` e `gunicorn` com 3 workers WSGI.
-2. **PaaS Modernas (Render, Railway ou Fly.io) — Recomendado para MVP Ágil**:
-   - Conecte o repositório Git diretamente ao **Render** ou **Railway**, provisionando um banco gerenciado **PostgreSQL 16** com backups diários e variáveis `DATABASE_URL` e `SECRET_KEY` injetadas no ambiente.
-3. **Arquitetura Cloud Escalável (AWS ECS/Fargate ou GCP Cloud Run)**:
-   - **Compute**: Imagens Docker executadas em **Google Cloud Run** ou **AWS ECS Fargate** com auto-scaling horizontal baseado em CPU/requisições.
-   - **Banco de Dados**: **Amazon RDS for PostgreSQL** ou **Cloud SQL** em sub-rede privada com *Connection Pooling* via **PgBouncer**.
-   - **Arquivos Estáticos e Mídia (Avatares e Imagens de Posts)**: Estáticos servidos via **WhiteNoise / CloudFront CDN** e uploads de mídia (`MEDIA_ROOT`) armazenados em **Amazon S3** ou **Cloudflare R2** usando `django-storages`.
-   - **CI/CD**: Pipeline no **GitHub Actions** executando `poetry run ruff check .` e `poetry run pytest` a cada Pull Request antes do deploy automático.
+A aplicação está implantada em servidor **Debian Trixie Linux** auto-hospedado ('smartserver') utilizando containers isolados, proxy reverso dedicado e túnel criptografado sem exposição direta de portas públicas.
+
+### Topologia da Infraestrutura
+
+A aplicação está implantada em servidor **Debian Linux** auto-hospedado (`smartserver`) utilizando containers isolados, proxy reverso dedicado e túnel criptografado sem exposição direta de portas públicas.
+
+```text
+[ Cliente / Navegador ]
+         │  HTTPS (TLS na borda)
+         ▼
+[ Cloudflare Edge & Cloudflare Tunnel (cloudflared) ]
+         │  Tráfego interno HTTP (127.0.0.1:80)
+         ▼
+[ Nginx (Host Debian — Reverse Proxy & Static/Media Server) ]
+   ├── /static/  ──► /srv/apps/clone_x/staticfiles/  (Bind Mount)
+   ├── /media/   ──► /srv/apps/clone_x/media/        (Bind Mount - Avatares e Uploads)
+   └── /         ──► proxy_pass [http://127.0.0.1:8001](http://127.0.0.1:8001)
+                            │
+                            ▼
+            ┌───────────────────────────────┐
+            │     Docker Compose Bridge     │
+            │  ┌─────────────────────────┐  │
+            │  │  clone_x_web (Gunicorn) │  │
+            │  │  Python 3.13 + Django 6 │  │
+            │  └────────────┬────────────┘  │
+            │               │               │
+            │  ┌────────────▼────────────┐  │
+            │  │  clone_x_db (Postgres)  │  │
+            │  │  Volume: pgdata_clone_x │  │
+            │  └─────────────────────────┘  │
+            └───────────────────────────────┘
